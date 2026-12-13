@@ -1,7 +1,7 @@
 {
   "id": "fridgekeeper",
   "name": "FridgeKeeper",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "minAppVersion": "1.5.0",
   "description": "Local AI fridge inventory and review dashboard",
   "author": "FridgeKeeper",

@@ -16,13 +16,13 @@ node --test
 FRIDGEKEEPER_TOKEN=dummy docker compose -f server/compose.fridgekeeper.yml config --quiet
 ```
 
-Tests use temporary SQLite, mocked OCR and Ollama, and a simulated Obsidian vault. The local Compose example builds from server/ when invoked on its own. For a disposable stack, set a private FRIDGEKEEPER_TOKEN and use a separate Compose project with an Ollama service reachable as ollama on its default network. Ensure port 8765 is free. First recognition downloads OCR models.
+Tests use temporary SQLite, mocked OCR and Ollama, and a simulated Obsidian vault. The local Compose example builds from server/ when invoked on its own. For a disposable stack, set a private FRIDGEKEEPER_TOKEN and use a separate Compose project with an Ollama service reachable as ollama on its default network. Ensure port 8765 is free. First recognition downloads missing OCR models into `/root/.paddlex/official_models`. The image uses Debian’s `fonts-noto-cjk` (SIL OFL 1.1, license in `/usr/share/doc/fonts-noto-cjk/copyright`). PaddleX 3.0.0 reads `PADDLE_PDX_LOCAL_FONT_FILE_PATH` at import for both PingFang and SimFang. Keep the font outside the mounted cache and recheck this setting when upgrading PaddleX. CI tests imports and font loading offline with an empty cache mount.
 
 For manual testing copy the root main.js, manifest.json and styles.css into a test vault under `.obsidian/plugins/fridgekeeper/`. Enable the plugin and configure its API base URL and token. Keep data.json private. To upgrade an existing installation replace only those three files or update through BRAT. Keep the same plugin ID and settings.
 
 ## Releases
 
-The root manifest is the version source. Check `git ls-remote --tags origin` and any unpublished builds before choosing a version. The local 0.2.3 candidate is unpublished. Only after approval, push a matching bare numeric tag on the tested commit. A tag push triggers publication automatically.
+The root manifest is the version source. Check `git ls-remote --tags origin` and any unpublished builds before choosing a version. Only after approval, push a matching bare numeric tag on the tested commit. A tag push triggers publication automatically.
 
 [Actions](.github/workflows/ci.yml) tests branches, pull requests and numeric tags. A matching tag builds a Linux AMD64 image on a GitHub-hosted runner, checks imports, pushes `ghcr.io/amichie1/fridgekeeper-api:<version>` and creates a GitHub release with the three root assets for BRAT. Grant the workflow package and release write access. Verify both outputs before deployment. Record the image digest and keep the previous image. Existing plugin-only tags may have no GHCR image.
 

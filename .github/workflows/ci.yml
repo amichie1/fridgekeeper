@@ -50,7 +50,17 @@ jobs:
       - name: Build and smoke test
         run: |
           docker build --platform linux/amd64 --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$IMAGE:$GITHUB_REF_NAME" server
-          docker run --rm --network none -e API_TOKEN=dummy "$IMAGE:$GITHUB_REF_NAME" python -c 'import app; from paddleocr import PaddleOCR'
+          docker run --rm -i --network none --tmpfs /root/.paddlex -e API_TOKEN=dummy "$IMAGE:$GITHUB_REF_NAME" python - <<'PY'
+          import os
+          import app
+          from paddleocr import PaddleOCR
+          from paddlex.utils.fonts import PINGFANG_FONT_FILE_PATH, SIMFANG_FONT_FILE_PATH
+          from PIL import ImageFont
+
+          font = os.environ["PADDLE_PDX_LOCAL_FONT_FILE_PATH"]
+          assert PINGFANG_FONT_FILE_PATH == SIMFANG_FONT_FILE_PATH == font
+          ImageFont.truetype(font, 16)
+          PY
       - name: Publish backend and BRAT assets
         env:
           GH_TOKEN: ${{ github.token }}
