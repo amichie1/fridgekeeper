@@ -1,1 +1,10 @@
 .fk-nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.fk-item{border:1px solid var(--background-modifier-border);padding:12px;margin:10px 0;border-radius:8px}.fk-item label{display:block;margin-top:8px}.fk-item input:not([type=checkbox]){width:100%}.fk-item img{max-width:100%;display:block}.fk-item button{margin:4px}.fridge-item{padding:10px}
+.fk-item,.fk-item label,.fk-item details{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.fk-item input:not([type=checkbox]),.fk-item select{box-sizing:border-box;width:100%;min-width:0;max-width:100%}
+.fk-item input[type=date]{display:block;-webkit-appearance:none;min-height:36px}
+.fk-item input[type=date]::-webkit-date-and-time-value{text-align:left;min-width:0}
+.fk-item summary{cursor:pointer;padding:10px 0}
+.fk-item .fk-preview{width:72px;height:72px;padding:2px;max-width:100%}
+.fk-preview img{width:100%;height:100%;object-fit:contain}
+.fk-item .fk-preview.expanded{width:calc(100% - 8px);height:auto}
+.fk-warning{color:var(--text-warning);border-left:3px solid currentColor;padding-left:8px}

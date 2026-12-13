@@ -7,6 +7,19 @@ const {
   Setting,
 } = require("obsidian");
 const TYPE = "fridgekeeper";
+const dateTypes = {
+  "best-by": "Best by", "sell-by": "Sell by", "use-by": "Use by",
+  expiration: "Expiration", printed: "Printed", cooked: "Cooked",
+  opened: "Opened", estimated: "Estimated", unknown: "Unknown",
+  "packed-on": "Packed on", harvested: "Harvested",
+};
+const labels = {
+  name: "Product", brand: "Brand", packageSize: "Package size", quantity: "Quantity",
+  date: "Date", dateType: "Date meaning", notes: "Notes",
+  storageInstructions: "Storage instructions", openedShelfLifeMin: "Minimum days after opening",
+  openedShelfLifeMax: "Maximum days after opening", opened: "Opened (yes, no or unknown)",
+  openedDate: "Date opened",
+};
 function populated(value) {
   return value != null && value !== "" && value !== "unknown";
 }
@@ -69,7 +82,8 @@ module.exports = class extends Plugin {
     return this.pending;
   }
   async approve(j, editors) {
-    await this.update((d) => {
+    const path = "/jobs/" + j.id;
+    const apply = (d) => {
       d.appliedJobs = d.appliedJobs || [];
       if (!d.appliedJobs.includes(j.id)) {
         if (!editors.some((x) => x.include.checked))
@@ -91,9 +105,7 @@ module.exports = class extends Plugin {
             clean[k] = clean[k] ? Number(clean[k]) : null;
           }
           if (
-            !["printed", "cooked", "unknown", "opened", "estimated"].includes(
-              clean.dateType
-            )
+            !Object.hasOwn(dateTypes, clean.dateType)
           )
             throw Error("Invalid date type");
 
@@ -104,6 +116,8 @@ module.exports = class extends Plugin {
               throw Error(
                 "Matched item no longer exists. Uncheck it before approving."
               );
+            if (x.baseline && x.baseline !== JSON.stringify(old))
+              throw Error("Inventory changed. Refresh and review your edits.");
             const edited = (key) =>
               (x.fields[key]?.value ?? "") !== String(x.item[key] ?? "");
             // A retained date can be older than the current vault entry.
@@ -139,8 +153,24 @@ module.exports = class extends Plugin {
         }
         d.appliedJobs.push(j.id);
       }
-    });
-    await this.api("/jobs/" + j.id + "/finish", {});
+    };
+    // Validate a detached snapshot first, then recheck the latest vault in process().
+    const snapshot = await this.read();
+    if (snapshot.appliedJobs?.includes(j.id)) {
+      await this.api(path + "/finish", {});
+      return;
+    }
+    apply(snapshot);
+    const lock = await this.api(path + "/claim?attempt=" + (j.attempts || 0), {});
+    if (!lock?.claim) throw Error("Review lock unavailable");
+    try {
+      await this.update(apply);
+    } catch (err) {
+      await this.api(path + "/release", lock).catch(() => {});
+      throw err;
+    }
+    // A lost finish response must never reopen a saved review.
+    await this.api(path + "/finish", lock);
   }
   async api(path, body) {
     if (!this.cfg.api || !this.cfg.token)
@@ -217,6 +247,7 @@ class Dashboard extends ItemView {
     return b;
   }
   async render() {
+    this.drafts ??= new Map();
     const e = this.contentEl;
     e.empty();
     e.createEl("h2", { text: "FridgeKeeper" });
@@ -272,7 +303,7 @@ class Dashboard extends ItemView {
             text:
               (x.date || "Date unknown") +
               " · " +
-              (x.dateType || "unknown") +
+              (dateTypes[x.dateType] || x.dateType || "Unknown") +
               " · " +
               (x.notes || ""),
           });
@@ -312,8 +343,8 @@ class Dashboard extends ItemView {
       } else {
         this.button(area, "Refresh", () => this.render());
         const jobs = await this.p.api("/jobs");
-        const inventory =
-          this.tab === "Inbox" ? (await this.p.read()).items : [];
+        const vault = this.tab === "Inbox" ? await this.p.read() : {};
+        const inventory = vault.items || [];
         const list = jobs.filter((j) =>
           this.tab === "Inbox" ? j.status === "review" : j.status !== "done"
         );
@@ -330,6 +361,8 @@ class Dashboard extends ItemView {
           if (j.error) row.createEl("p", { text: j.error });
           if (j.status === "failed") {
             this.button(row, "Retry", async () => {
+              if ((await this.p.read()).appliedJobs?.includes(j.id))
+                throw Error("Job already saved. Refresh to finish cleanup.");
               await this.p.api("/jobs/" + j.id + "/retry", {});
               await this.render();
             });
@@ -339,21 +372,48 @@ class Dashboard extends ItemView {
             });
           }
           if (this.tab !== "Inbox") continue;
+          if (vault.appliedJobs?.includes(j.id)) {
+            row.createEl("p", { text: "Already saved in this vault." });
+            this.button(row, "Finish saved job", async () => {
+              await this.p.approve(j, []);
+              await this.render();
+            });
+            continue;
+          }
+          const key = j.id + "/" + j.attempts;
+          const photos = row.createEl("details", { cls: "fk-photos" });
+          photos.createEl("summary", { text: "Photo previews" });
+          let loading = false;
+          photos.ontoggle = async () => {
+            if (!photos.open || loading) return;
+            loading = true;
+            try {
+              const images = await this.p.api("/jobs/" + j.id + "/photos");
+              for (const [i, photo] of images.entries()) {
+                const preview = photos.createEl("button", { cls: "fk-preview" });
+                preview.createEl("img", {
+                  attr: { src: "data:image/jpeg;base64," + photo, alt: "Photo " + (i + 1) },
+                });
+                preview.onclick = () => preview.classList.toggle("expanded");
+              }
+            } catch (err) {
+              loading = false;
+              new Notice(String(err));
+            }
+          };
+          const warn = (text) => row.createEl("p", { cls: "fk-warning", text: "Recognition warning — " + text });
+          for (const w of j.result.warnings || []) warn(w);
           for (const q of [
             ...(j.result.questions || []),
             ...(j.result.possiblyMissing || []).map(
               (x) => "Check if still present: " + x
             ),
           ])
-            row.createEl("p", { text: String(q) });
-          this.button(row, "Show photos", async () => {
-            for (const photo of await this.p.api("/jobs/" + j.id + "/photos"))
-              row.createEl("img", {
-                attr: { src: "data:image/jpeg;base64," + photo },
-              });
-          });
+            if (/failed|invalid|skipped/i.test(q)) warn(q);
+            else row.createEl("p", { text: String(q) });
           for (const ev of j.result.dateEvidence || []) {
             row.createEl("p", {
+              cls: ev.date ? "" : "fk-warning",
               text:
                 ev.label +
                 " · " +
@@ -364,40 +424,43 @@ class Dashboard extends ItemView {
           }
           if ((j.result.dateEvidence || []).length)
             this.button(row, "Show date crops", async () => {
-              for (const c of await this.p.api("/jobs/" + j.id + "/crops")) {
-                row.createEl("p", { text: "Date evidence " + c.id });
-                row.createEl("img", {
+              if (row.querySelector(".fk-crops")) return;
+              const crops = await this.p.api("/jobs/" + j.id + "/crops");
+              const cropBox = row.createDiv({ cls: "fk-crops" });
+              for (const c of crops) {
+                cropBox.createEl("p", { text: "Date evidence " + c.id });
+                cropBox.createEl("img", {
                   attr: { src: "data:image/jpeg;base64," + c.image },
                 });
               }
             });
           const editors = [];
-          for (const proposal of j.result.items) {
+          const drafts = this.drafts.get(key) || [];
+          this.drafts.set(key, drafts);
+          for (const [index, proposal] of j.result.items.entries()) {
             const saved =
               proposal.existingId &&
               inventory.find((x) => x.id === proposal.existingId);
+            const baseline = JSON.stringify(saved);
+            if (drafts[index] && drafts[index].baseline !== baseline) {
+              warn("Inventory changed. Review this item again.");
+              delete drafts[index];
+            }
+            const draft = drafts[index] ??= { baseline };
             const item = { ...proposal };
             const box = row.createDiv({ cls: "fk-item" });
             const fields = {};
-            const editor = { fields, item };
+            const editor = { fields, item, baseline };
             if (item.existingId)
               box.createEl("p", {
                 text: "Updating an existing item. Edit saved values to replace them, or choose a date candidate.",
               });
-            for (const k of [
-              "name",
-              "brand",
-              "packageSize",
-              "quantity",
-              "date",
-              "dateType",
-              "notes",
-              "storageInstructions",
-              "openedShelfLifeMin",
-              "openedShelfLifeMax",
-              "opened",
-              "openedDate",
-            ]) {
+            let section = box;
+            for (const [k, label] of Object.entries(labels)) {
+              if (k === "storageInstructions") {
+                section = box.createEl("details");
+                section.createEl("summary", { text: "Advanced" });
+              }
               const keep =
                 saved && (k === "dateType" ? saved.date : populated(saved[k]));
               if (keep) item[k] = saved[k] ?? "unknown";
@@ -407,41 +470,57 @@ class Dashboard extends ItemView {
                 String(proposal[k]) !== String(item[k])
                   ? " (suggested " + proposal[k] + ")"
                   : "";
-              box.createEl("label", { text: k + hint });
-              const f = box.createEl("input", {
+              const wrapper = section.createEl("label", { text: label + hint });
+              const f = k === "dateType" ? wrapper.createEl("select") : wrapper.createEl("input", {
                 attr: {
                   type: ["date", "openedDate"].includes(k) ? "date" : "text",
                 },
               });
+              if (k === "dateType") {
+                for (const [value, text] of Object.entries(dateTypes))
+                  f.createEl("option", { text, attr: { value } });
+                item[k] ||= "unknown";
+              }
               f.value = item[k] ?? "";
               item[k] = f.value;
+              if (Object.hasOwn(draft, k)) f.value = draft[k];
+              f.oninput = () => { draft[k] = f.value; };
               fields[k] = f;
             }
             for (const ev of j.result.dateEvidence || []) {
-              const dates = [
-                ...new Set(ev.candidates.map((c) => c.date).filter(Boolean)),
-              ];
+              const dates = ev.date && ev.dateType ? [ev.date] : [];
               for (const date of dates)
                 this.button(
                   box,
-                  "Use date " + date + " (photo " + (ev.photoIndex + 1) + ")",
+                  (dateTypes[ev.dateType] || "Printed") + " " + date + " (photo " + (ev.photoIndex + 1) + ")",
                   async () => {
-                    editor.dateSelected = true;
-                    fields.date.value = date;
-                    fields.dateType.value = "printed";
+                    draft.dateSelected = editor.dateSelected = true;
+                    draft.date = fields.date.value = date;
+                    draft.dateType = fields.dateType.value = ev.dateType || "printed";
                   }
                 );
             }
             const include = box.createEl("input", {
               attr: { type: "checkbox" },
             });
-            include.checked = true;
+            editor.dateSelected = draft.dateSelected;
+            include.checked = draft.include ?? true;
+            include.onchange = () => { draft.include = include.checked; };
             box.createEl("span", { text: " Include item" });
             editor.include = include;
             editors.push(editor);
           }
           this.button(row, "Approve selected", async () => {
             await this.p.approve(j, editors);
+            this.drafts.delete(key);
+            await this.render();
+          });
+          this.button(row, "Reprocess photos", async () => {
+            if (!window.confirm("Replace this review and unsaved edits using the original photos?")) return;
+            if ((await this.p.read()).appliedJobs?.includes(j.id))
+              throw Error("Job already saved. Refresh to finish cleanup.");
+            await this.p.api("/jobs/" + j.id + "/retry", {});
+            this.drafts.delete(key);
             await this.render();
           });
           this.button(row, "Dismiss job", async () => {

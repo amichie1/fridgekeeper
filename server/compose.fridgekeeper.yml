@@ -6,6 +6,7 @@ services:
       - '127.0.0.1:8765:8080'
     environment:
       API_TOKEN: ${FRIDGEKEEPER_TOKEN:?Set FRIDGEKEEPER_TOKEN in .env}
+      LOG_RESPONSE_PREVIEW: ${FRIDGEKEEPER_LOG_RESPONSE_PREVIEW:-0}
       TEXT_MODEL: qwen3:4b
       OLLAMA_URL: http://ollama:11434
     volumes:

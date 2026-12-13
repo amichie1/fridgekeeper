@@ -4,6 +4,16 @@ Obsidian owns the inventory in `FridgeKeeper/inventory.json`. The API queues pho
 
 See the [0.2.2 review](AUDIT.md) for changes, compatibility and outstanding hardware checks.
 
+## Recognition and recovery
+
+Upgrade the API before the plugin. Approval reserves the current attempt before writing to the vault. If cleanup fails, wait two minutes and use **Finish saved job** in the vault that recorded the approval. A reservation blocks reprocessing and repeat approval even after that wait. If a client crashed before saving, verify all vault copies and stop the original client before dismissing and resubmitting the photos.
+
+In the Inbox, **Reprocess photos** reruns recognition with the stored images and original inventory snapshot. It replaces the review and discards unsaved edits after confirmation. If interpretation produces only a manual fallback, a prior usable review is retained with a warning. Refresh keeps edits for the same dashboard and attempt while the matched vault item remains unchanged. Approval and dismissal clear the stored photos. Check matches against the current vault before approving.
+
+The interpreter requests a JSON schema first. When there are no named products it can retry once in JSON mode using the same observations. Both requests disable thinking and include `/no_think`. Diagnostics are off by default. Set `FRIDGEKEEPER_LOG_RESPONSE_PREVIEW=1` in Compose for mode, counts, response length and validation diagnostics. Response text and model names are omitted.
+
+Slash dates use US month/day/year order with two-digit years interpreted as 2000–2099. Incomplete or conflicting readings require review. Packed and harvested dates are available as evidence and never automatically fill the reminder date.
+
 ## Local development
 
 Use Python 3.10+ and Node 22. From the repository root run

@@ -21,7 +21,7 @@ function setup(items) {
       },
     },
   };
-  p.api = async () => {};
+  p.api = async () => ({ claim: "test" });
   return p;
 }
 function editor(existingId, values = {}) {
@@ -66,11 +66,13 @@ test("partial and stale review preserves latest vault fields", async () => {
 test("finish retry and concurrent approvals apply once", async () => {
   const p = setup([]);
   const approve = () => p.approve({ id: "j" }, [editor()]);
-  p.api = async () => {
+  p.api = async (path) => {
+    if (!path.endsWith("/finish")) return { claim: "test" };
     throw Error("offline");
   };
   await assert.rejects(approve, /offline/);
-  p.api = async () => {};
+  assert.deepEqual((await p.read()).appliedJobs, ["j"]);
+  p.api = async () => ({ claim: "test" });
   await Promise.all([approve(), approve(), p.approve({ id: "k" }, [editor()])]);
   assert.deepEqual(
     (await p.read()).items.map((i) => i.id),
@@ -111,4 +113,96 @@ test("failed validation leaves inventory and job intact", async () => {
   );
   assert.deepEqual((await p.read()).items, []);
   assert.equal(finished, false);
+});
+
+test("stale review cannot write to the vault", async () => {
+  const p = setup([{ id: "old", custom: "keep" }]);
+  p.api = async (path) => {
+    assert.equal(path, "/jobs/j/claim?attempt=2");
+    throw Error("busy");
+  };
+  await assert.rejects(p.approve({ id: "j", attempts: 2 }, [editor()]), /busy/);
+  assert.deepEqual(await p.read(), { custom: 42, items: [{ id: "old", custom: "keep" }] });
+});
+
+test("sell-by review preserves other fields and previous jobs", async () => {
+  const p = setup([{ id: "a", name: "Kit", custom: 3 }]);
+  await p.update((d) => { d.appliedJobs = ["previous"]; });
+  await p.approve({ id: "j" }, [editor("a", { dateType: "sell-by", date: "2026-12-13" })]);
+  const d = await p.read();
+  assert.deepEqual(d.appliedJobs, ["previous", "j"]);
+  assert.equal(d.items[0].dateType, "sell-by");
+  assert.equal(d.items[0].custom, 3);
+});
+
+test("review previews load once and drafts follow the same attempt", async () => {
+  class Element {
+    children = [];
+    empty() { this.children = []; }
+    createDiv(opts) { return this.createEl("div", opts); }
+    createEl(tag, opts) {
+      const child = Object.assign(new Element(), { tag }, opts);
+      this.children.push(child);
+      return child;
+    }
+    all() { return [this, ...this.children.flatMap((child) => child.all())]; }
+  }
+  const p = setup([]);
+  let view, requests = 0;
+  p.loadData = async () => ({});
+  p.registerView = (_, factory) => { view = factory({}); };
+  p.addRibbonIcon = p.addCommand = p.addSettingTab = () => {};
+  await p.onload();
+  const job = { id: "j", attempts: 1, status: "review", result: { items: [{ name: "Milk" }] } };
+  p.api = async (path) => {
+    if (path === "/jobs") return [job];
+    assert.equal(path, "/jobs/j/photos");
+    requests++;
+    return ["image"];
+  };
+  view.tab = "Inbox";
+  view.contentEl = new Element();
+  await view.render();
+  const find = (text) => view.contentEl.all().find((el) => el.text === text);
+  const photos = view.contentEl.all().find((el) => el.cls === "fk-photos");
+  photos.open = true;
+  await Promise.all([photos.ontoggle(), photos.ontoggle()]);
+  await photos.ontoggle();
+  assert.equal(requests, 1);
+  assert.equal(photos.all().filter((el) => el.tag === "img").length, 1);
+  const product = find("Product").children[0];
+  product.value = "Almond milk";
+  product.oninput();
+  await view.render();
+  assert.equal(find("Product").children[0].value, "Almond milk");
+  job.attempts++;
+  await view.render();
+  assert.equal(find("Product").children[0].value, "Milk");
+});
+
+test("a vault edit during claim invalidates the draft", async () => {
+  const saved = { id: "a", name: "Milk", notes: "before" };
+  const p = setup([saved]);
+  const entry = editor("a", saved);
+  entry.baseline = JSON.stringify(saved);
+  entry.fields.notes.value = "draft";
+  p.api = async (path) => {
+    if (path.includes("/claim")) await p.update(d => { d.items[0].notes = "latest"; });
+    return { claim: "test" };
+  };
+  await assert.rejects(p.approve({ id: "j" }, [entry]), /Inventory changed/);
+  assert.equal((await p.read()).items[0].notes, "latest");
+});
+
+test("failed cleanup never releases a saved job", async () => {
+  const p = setup([]);
+  const calls = [];
+  p.api = async path => {
+    calls.push(path);
+    if (calls.length === 2) throw Error("offline");
+    return { claim: "test" };
+  };
+  await assert.rejects(p.approve({ id: "j" }, [editor()]), /offline/);
+  await p.approve({ id: "j" }, []);
+  assert.deepEqual(calls, ["/jobs/j/claim?attempt=0", "/jobs/j/finish", "/jobs/j/finish"]);
 });
