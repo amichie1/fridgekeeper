@@ -9,5 +9,7 @@ services:
       OLLAMA_URL: http://ollama:11434
     volumes:
       - fridgekeeper-data:/data
+      fridgekeeper-ocr:/root/.paddlex
 volumes:
   fridgekeeper-data:
+  fridgekeeper-ocr:
