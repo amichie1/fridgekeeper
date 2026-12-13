@@ -1,1 +1,9 @@
-{"id":"fridgekeeper","name":"FridgeKeeper","version":"0.1.0","minAppVersion":"1.5.0","description":"Local AI fridge inventory and review dashboard","author":"FridgeKeeper","isDesktopOnly":false}
+{
+  "id": "fridgekeeper",
+  "name": "FridgeKeeper",
+  "version": "0.2.3",
+  "minAppVersion": "1.5.0",
+  "description": "Local AI fridge inventory and review dashboard",
+  "author": "FridgeKeeper",
+  "isDesktopOnly": false
+}

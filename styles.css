@@ -1,1 +1,1 @@
-.fridge-item {border-bottom:1px solid var(--background-modifier-border);padding:12px 0}.fridge-item button{margin-right:8px}.workspace-leaf-content[data-type=fridgekeeper] textarea{width:100%;margin:8px 0}
+.fk-nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.fk-item{border:1px solid var(--background-modifier-border);padding:12px;margin:10px 0;border-radius:8px}.fk-item label{display:block;margin-top:8px}.fk-item input:not([type=checkbox]){width:100%}.fk-item img{max-width:100%;display:block}.fk-item button{margin:4px}.fridge-item{padding:10px}

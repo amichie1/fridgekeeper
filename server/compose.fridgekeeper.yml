@@ -1,15 +1,16 @@
 services:
   fridgekeeper-api:
-    build: ./fridgekeeper-server
+    build: .
     restart: unless-stopped
     ports:
       - '127.0.0.1:8765:8080'
     environment:
       API_TOKEN: ${FRIDGEKEEPER_TOKEN:?Set FRIDGEKEEPER_TOKEN in .env}
+      TEXT_MODEL: qwen3:4b
       OLLAMA_URL: http://ollama:11434
     volumes:
       - fridgekeeper-data:/data
-      fridgekeeper-ocr:/root/.paddlex
+      - fridgekeeper-ocr:/root/.paddlex
 volumes:
   fridgekeeper-data:
   fridgekeeper-ocr:

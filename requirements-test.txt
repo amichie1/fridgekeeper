@@ -1,0 +1,7 @@
+fastapi
+pydantic>=2
+requests
+pillow
+pillow-heif
+opencv-python-headless
+numpy
