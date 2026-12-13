@@ -1,0 +1,5 @@
+# Explicit opt-in. The iPhone retrieves the message from the private origin.
+services:
+  fridgekeeper-ntfy:
+    environment:
+      NTFY_UPSTREAM_BASE_URL: https://ntfy.sh

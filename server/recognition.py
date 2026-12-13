@@ -84,9 +84,12 @@ def inspect(encoded, ask):
             if re.search(r'\d', text) and parse_date(text)!=a:
                 agreed = False
             evidence.append({'label':text,'dateType':kind,'candidates':candidates,'date':a if agreed else None,'crop':jpeg(crop)})
-    # A nearby label can share the crop. Require an inline date for mixed photos.
+    # A crop may include the adjacent packed date. Distinct confirmed values
+    # disambiguate separate labels even when OCR split the label and digits.
     if any(meanings(line) & NON_EXPIRY for line in lines):
+        packed = [e['date'] for e in evidence if e['dateType'] in NON_EXPIRY]
         for ev in evidence:
             if ev['dateType'] not in NON_EXPIRY and not parse_date(ev['label']):
-                ev['date'] = None
+                if not packed or None in packed or ev['date'] in packed:
+                    ev['date'] = None
     return lines,evidence

@@ -1,3 +1,8 @@
 *
 !app.py
 !recognition.py
+!reminders.py
+!inventory.py
+!lifecycle.py
+!migration.py
+!routes.py

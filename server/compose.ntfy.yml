@@ -1,0 +1,21 @@
+# Optional dedicated private ntfy server. Include compose.ntfy-ios.yml last
+# only to permit external wake-up requests for this instance.
+services:
+  fridgekeeper-ntfy:
+    image: binwiederhier/ntfy:v2.38.4
+    command: ["serve"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8766:80"
+    environment:
+      NTFY_BASE_URL: ${FRIDGEKEEPER_NTFY_BASE_URL:?Set private Tailscale HTTPS origin}
+      NTFY_UPSTREAM_BASE_URL: ""
+      NTFY_AUTH_FILE: /var/cache/ntfy/users.db
+      NTFY_AUTH_DEFAULT_ACCESS: deny-all
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_CACHE_DURATION: 24h
+      NTFY_ENABLE_SIGNUP: "false"
+    volumes:
+      - fridgekeeper-ntfy:/var/cache/ntfy
+volumes:
+  fridgekeeper-ntfy:

@@ -99,6 +99,15 @@ class Tests(unittest.TestCase):
         result = run(['Packed 12/10/26','Sell by 12/13/26'],['12/10/26']*2+['12/13/26']*2,kit)
         self.assertEqual(result['dateEvidence'][0]['dateType'],'packed-on')
         self.assertTrue(dict(**kit,date='2026-12-13',dateType='sell-by').items() <= result['items'][0].items())
+        split = run(['Packed 12/10/26','Sell by'],['12/10/26']*2+['12/13/26']*2,
+                    dict(kit, dateEvidenceId=0, existingId='invented'))
+        self.assertEqual(split['warnings'], [])
+        self.assertEqual(split['items'][0]['date'], '2026-12-13')
+        self.assertEqual(split['items'][0]['printedDates'],
+                         {'packed-on':'2026-12-10','sell-by':'2026-12-13'})
+        conflict = run(['Sell by','Sell by'],['12/10/26']*2+['12/13/26']*2,kit)['items'][0]
+        self.assertIsNone(conflict['date'])
+        self.assertEqual(conflict['conflicts']['sell-by'], ['2026-12-10','2026-12-13'])
         spinach = dict(name='Organic spinach',brand='Green Wagon Farm',packageSize='5 oz',
                        quantity=1,dateEvidenceId=0)
         for label, raw in [('Harvested 11/23','11/23'),('Packed on','12/10/26'),('Harvested','11/23/26')]:
@@ -189,3 +198,40 @@ class Tests(unittest.TestCase):
         self.assertEqual(recovered['dateEvidence'], previous['dateEvidence'])
         self.assertIn('previous review', recovered['warnings'][0])
         self.assertIs(self.api.review_result(None, manual), manual)
+
+    def test_names_and_empty_matches(self):
+        raw = dict(name='  FARM   ORGANIC SPINACH 5 oz ', brand='FARM', packageSize='5 oz')
+        for ref in ('null','None','unknown','new',''):
+            result = self.scan(dict(items=[dict(raw, existingId=ref)]))
+            self.assertFalse(result['warnings'])
+            item = result['items'][0]
+            self.assertNotIn('checkMatch',item)
+            self.assertEqual(item['name'],'Organic Spinach')
+            self.assertEqual(item['originalName'],raw['name'].strip())
+
+    def test_digest_and_immediate_dedup(self):
+        from datetime import datetime, time
+        import reminders
+        sent = []
+        schedule = reminders.Schedule(rows=[dict(key='a'*64, due='2026-12-13',
+                                                urgent='2026-12-13', group='review')])
+        self.api.sync_reminders(schedule)
+
+        def tick(hour, send=sent.append):
+            reminders.tick(self.api.db, datetime(2026,12,13,hour), send, time(9), True)
+
+        def offline(message):
+            raise RuntimeError('offline')
+
+        with self.assertRaises(RuntimeError):
+            tick(8, offline)
+        tick(8)
+        self.api.sync_reminders(schedule)
+        tick(8)
+        self.assertEqual(len(sent),1)
+        tick(9)
+        tick(10)
+        self.assertEqual(len(sent),2)
+        self.assertIn('1 to review', sent[-1])
+        self.assertNotIn('a'*64, sent[-1])
+        self.api.sync_reminders(reminders.Schedule(rows=[]))
